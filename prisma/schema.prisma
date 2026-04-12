@@ -1,0 +1,296 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Practice {
+  id        String   @id @default(cuid())
+  name      String
+  address   String   @default("")
+  phone     String   @default("")
+  timezone  String   @default("America/New_York")
+  hours     String   @default("")
+  insuranceList String @default("")
+  faqs      String   @default("")
+  createdAt DateTime @default(now())
+
+  users       User[]
+  patients    Patient[]
+  callRecords CallRecord[]
+  scripts     Script[]
+  actionItems ActionItem[]
+  // Part 2 relations
+  operatories        Operatory[]
+  procedureTemplates ProcedureTemplate[]
+  scheduleConfig     ScheduleConfig?
+  appointments       Appointment[]
+  outboundCalls      OutboundCall[]
+  asapListEntries    ASAPListEntry[]
+  staffScores        StaffScore[]
+}
+
+model User {
+  id         String   @id @default(cuid())
+  practiceId String
+  name       String
+  email      String   @unique
+  password   String
+  role       String   @default("staff") // staff | manager
+  active     Boolean  @default(true)
+  lastLogin  DateTime?
+  createdAt  DateTime @default(now())
+
+  practice    Practice     @relation(fields: [practiceId], references: [id])
+  callRecords CallRecord[]
+  actionItems ActionItem[]
+  // Part 2 relations
+  bookedAppointments  Appointment[]      @relation("BookedAppointments")
+  completedConfirms   ConfirmationTask[] @relation("CompletedConfirmations")
+  outboundCalls       OutboundCall[]     @relation("OutboundCalls")
+  addedASAP           ASAPListEntry[]    @relation("AddedASAP")
+  staffScores         StaffScore[]       @relation("StaffScores")
+}
+
+model Patient {
+  id              String   @id @default(cuid())
+  practiceId      String
+  firstName       String
+  lastName        String
+  dob             String   @default("")
+  phone           String   @default("")
+  email           String   @default("")
+  address         String   @default("")
+  insuranceCarrier String  @default("")
+  insuranceId     String   @default("")
+  groupNumber     String   @default("")
+  subscriberName  String   @default("")
+  subscriberDob   String   @default("")
+  referralSource  String   @default("")
+  notes           String   @default("")
+  cancelCount     Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  practice    Practice     @relation(fields: [practiceId], references: [id])
+  callRecords CallRecord[]
+  // Part 2 relations
+  appointments    Appointment[]   @relation("PatientAppointments")
+  outboundCalls   OutboundCall[]  @relation("PatientOutboundCalls")
+  asapEntries     ASAPListEntry[] @relation("PatientASAP")
+}
+
+model CallRecord {
+  id                String   @id @default(cuid())
+  practiceId        String
+  userId            String
+  patientId         String?
+  callType          String
+  callStart         DateTime @default(now())
+  callEnd           DateTime?
+  outcome           String   @default("")
+  appointmentDatetime String @default("")
+  appointmentType   String   @default("")
+  notes             String   @default("")
+  sentimentTag      String   @default("")
+  cancelReason      String   @default("")
+  isNewPatient      Boolean  @default(false)
+  chiefConcern      String   @default("")
+  followUpRequired  Boolean  @default(false)
+  painScore         String   @default("")
+  painLocation      String   @default("")
+  painDescription   String   @default("")
+  collectedData     String   @default("{}") // JSON string of all form data
+  currentStep       Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  practice    Practice     @relation(fields: [practiceId], references: [id])
+  user        User         @relation(fields: [userId], references: [id])
+  patient     Patient?     @relation(fields: [patientId], references: [id])
+  actionItems ActionItem[]
+  // Part 2 relations
+  appointments Appointment[]
+}
+
+model Script {
+  id         String  @id @default(cuid())
+  practiceId String?
+  callType   String
+  steps      String  // JSON array
+  language   String  @default("en")
+  active     Boolean @default(true)
+
+  practice Practice? @relation(fields: [practiceId], references: [id])
+}
+
+model ActionItem {
+  id           String   @id @default(cuid())
+  callRecordId String
+  practiceId   String
+  assignedTo   String?
+  description  String
+  dueDate      String   @default("")
+  completed    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  callRecord CallRecord @relation(fields: [callRecordId], references: [id])
+  practice   Practice   @relation(fields: [practiceId], references: [id])
+  assignee   User?      @relation(fields: [assignedTo], references: [id])
+}
+
+// ===== PART 2: THE SCHEDULE =====
+
+model Operatory {
+  id         String  @id @default(cuid())
+  practiceId String
+  name       String  // "Chair 1", "Chair 2", etc.
+  type       String  @default("general") // general | hygiene | surgical
+  active     Boolean @default(true)
+  sortOrder  Int     @default(0)
+
+  practice     Practice      @relation(fields: [practiceId], references: [id])
+  appointments Appointment[]
+}
+
+model ProcedureTemplate {
+  id              String @id @default(cuid())
+  practiceId      String
+  name            String // "Crown Prep", "Prophy", etc.
+  code            String @default("") // CDT code
+  category        String // anchor | wave
+  defaultDuration Int    // minutes
+  productionValue Int    @default(0) // dollars
+  color           String @default("#00888A") // for schedule display
+  active          Boolean @default(true)
+
+  practice     Practice      @relation(fields: [practiceId], references: [id])
+  appointments Appointment[]
+}
+
+model ScheduleConfig {
+  id              String @id @default(cuid())
+  practiceId      String @unique
+  startTime       String @default("07:30") // HH:mm
+  endTime         String @default("17:00")
+  slotDuration    Int    @default(10) // minutes per unit
+  anchorMorningStart   String @default("08:00")
+  anchorMorningEnd     String @default("10:00")
+  anchorAfternoonStart String @default("13:00")
+  anchorAfternoonEnd   String @default("14:30")
+  emergencySlotTime    String @default("11:30")
+  maxPerHalfDay   Int    @default(4) // 4+1 overbooking rule
+  dailyProductionTarget Int @default(8000) // dollars
+
+  practice Practice @relation(fields: [practiceId], references: [id])
+}
+
+model Appointment {
+  id              String   @id @default(cuid())
+  practiceId      String
+  patientId       String?
+  operatoryId     String
+  procedureId     String?
+  callRecordId    String?  // links back to the call that booked it
+  bookedByUserId  String?  // who placed this appointment
+  date            String   // YYYY-MM-DD
+  startTime       String   // HH:mm
+  endTime         String   // HH:mm
+  duration        Int      // minutes
+  procedureName   String   @default("")
+  category        String   @default("wave") // anchor | wave | emergency
+  productionValue Int      @default(0)
+  status          String   @default("scheduled") // scheduled | confirmed | checked_in | completed | no_show | cancelled
+  confirmStatus   String   @default("unconfirmed") // unconfirmed | confirmed_7d | confirmed_2d | confirmed_day
+  patientName     String   @default("")
+  patientPhone    String   @default("")
+  notes           String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  practice    Practice           @relation(fields: [practiceId], references: [id])
+  patient     Patient?           @relation(fields: [patientId], references: [id], name: "PatientAppointments")
+  operatory   Operatory          @relation(fields: [operatoryId], references: [id])
+  procedure   ProcedureTemplate? @relation(fields: [procedureId], references: [id])
+  callRecord  CallRecord?        @relation(fields: [callRecordId], references: [id])
+  bookedBy    User?              @relation(fields: [bookedByUserId], references: [id], name: "BookedAppointments")
+  confirmations ConfirmationTask[]
+}
+
+model ConfirmationTask {
+  id            String   @id @default(cuid())
+  appointmentId String
+  touchNumber   Int      // 1 = 7 days, 2 = 2 days, 3 = same day
+  dueDate       String   // YYYY-MM-DD
+  status        String   @default("pending") // pending | completed | skipped
+  method        String   @default("phone") // phone | text
+  result        String   @default("") // confirmed | no_answer | left_message | cancelled
+  completedById String?
+  completedAt   DateTime?
+  createdAt     DateTime @default(now())
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id])
+  completedBy User?       @relation(fields: [completedById], references: [id], name: "CompletedConfirmations")
+}
+
+model OutboundCall {
+  id          String   @id @default(cuid())
+  practiceId  String
+  userId      String   // staff who made the call
+  patientId   String?
+  callType    String   // confirmation | recall | reactivation | treatment_followup
+  result      String   @default("") // scheduled | no_answer | left_message | declined | rescheduled
+  duration    Int      @default(0) // seconds
+  notes       String   @default("")
+  appointmentId String? // if resulted in an appointment
+  createdAt   DateTime @default(now())
+
+  practice Practice @relation(fields: [practiceId], references: [id])
+  user     User     @relation(fields: [userId], references: [id], name: "OutboundCalls")
+  patient  Patient? @relation(fields: [patientId], references: [id], name: "PatientOutboundCalls")
+}
+
+model ASAPListEntry {
+  id            String   @id @default(cuid())
+  practiceId    String
+  patientId     String?
+  patientName   String
+  patientPhone  String   @default("")
+  procedureName String   @default("")
+  category      String   @default("wave") // anchor | wave
+  duration      Int      @default(30) // minutes needed
+  productionValue Int    @default(0)
+  preferredTimes String  @default("") // "morning" | "afternoon" | "any"
+  notes         String   @default("")
+  active        Boolean  @default(true)
+  addedByUserId String?
+  createdAt     DateTime @default(now())
+
+  practice Practice @relation(fields: [practiceId], references: [id])
+  patient  Patient? @relation(fields: [patientId], references: [id], name: "PatientASAP")
+  addedBy  User?    @relation(fields: [addedByUserId], references: [id], name: "AddedASAP")
+}
+
+model StaffScore {
+  id         String @id @default(cuid())
+  practiceId String
+  userId     String
+  date       String // YYYY-MM-DD
+  // Scoring categories
+  anchorsPlaced      Int @default(0)
+  wavesOptimal       Int @default(0)
+  appointmentsBooked Int @default(0)
+  outboundCalls      Int @default(0)
+  outboundScheduled  Int @default(0) // calls that resulted in appointment
+  confirmationsMade  Int @default(0)
+  nextApptBooked     Int @default(0) // booked next appt before patient left
+  totalPoints        Int @default(0)
+  createdAt  DateTime @default(now())
+
+  practice Practice @relation(fields: [practiceId], references: [id])
+  user     User     @relation(fields: [userId], references: [id], name: "StaffScores")
+
+  @@unique([userId, date])
+}
