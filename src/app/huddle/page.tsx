@@ -16,6 +16,8 @@ interface HuddleData {
   pendingConfirmations: number;
   outboundProgress: { made: number; target: number };
   asapListCount: number;
+  productionSuggestions: { procedure: string; count: number; totalValue: number; reason: string }[];
+  productionGap: number;
 }
 
 function formatTime(time: string): string {
@@ -97,6 +99,34 @@ export default function HuddlePage() {
                     style={{ width: `${Math.min(100, data.production.percentOfTarget)}%` }} />
                 </div>
               </div>
+
+              {/* Production Needs Suggestions */}
+              {data.productionGap > 0 && data.productionSuggestions.length > 0 && (
+                <div className="bg-white rounded-xl shadow-sm border p-5 mb-6">
+                  <div className="flex items-center gap-2 mb-3">
+                    <span className="w-2 h-2 rounded-full bg-red-500" />
+                    <h2 className="text-lg font-semibold text-navy">
+                      To Hit Target: Need ${data.productionGap.toLocaleString()} More
+                    </h2>
+                  </div>
+                  <p className="text-sm text-gray-500 mb-3">Suggested procedures to close the production gap:</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    {data.productionSuggestions.map((s, i) => (
+                      <div key={i} className="flex items-center justify-between p-3 rounded-lg bg-amber-50 border border-amber-100">
+                        <div>
+                          <div className="font-medium text-sm text-navy">
+                            {s.count}x {s.procedure}
+                          </div>
+                          <div className="text-xs text-gray-500">{s.reason}</div>
+                        </div>
+                        <div className="text-lg font-bold text-amber-700">
+                          +${s.totalValue.toLocaleString()}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Quick Stats */}
               <div className="grid grid-cols-5 gap-4 mb-6">

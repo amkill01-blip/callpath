@@ -30,6 +30,8 @@ const managerLinks = [
   { href: "/dashboard/staff", label: "Staff", icon: "👤" },
   { href: "/dashboard/callbacks", label: "Callbacks", icon: "🔄" },
   { href: "/patients", label: "Patients", icon: "👥" },
+  { href: "/ai-agents", label: "AI Phone Agents", icon: "🤖" },
+  { href: "/ai-agents/calls", label: "AI Call Log", icon: "🎙️" },
   { href: "/schedule/settings", label: "Schedule Config", icon: "⚙️" },
   { href: "/scripts", label: "Scripts", icon: "📝" },
   { href: "/training", label: "Training", icon: "🎓" },

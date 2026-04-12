@@ -99,6 +99,59 @@ export async function GET() {
     where: { practiceId: user.practiceId, active: true },
   });
 
+  // Production-needs suggestions
+  const productionGap = Math.max(0, config.dailyProductionTarget - scheduledProduction);
+  const productionSuggestions: { procedure: string; count: number; totalValue: number; reason: string }[] = [];
+
+  if (productionGap > 0) {
+    // Get procedure templates for this practice to use real values
+    const procedures = await prisma.procedureTemplate.findMany({
+      where: { practiceId: user.practiceId, active: true },
+      orderBy: { productionValue: "desc" },
+    });
+
+    const anchors = procedures.filter(p => p.category === "anchor" && p.productionValue > 0);
+    const waves = procedures.filter(p => p.category === "wave" && p.productionValue > 0);
+
+    // Suggest high-value anchors first
+    let remainingGap = productionGap;
+    for (const proc of anchors) {
+      if (remainingGap <= 0) break;
+      const count = Math.ceil(remainingGap / proc.productionValue);
+      const needed = Math.min(count, 3); // Cap at 3 per suggestion
+      if (needed > 0) {
+        productionSuggestions.push({
+          procedure: proc.name,
+          count: needed,
+          totalValue: needed * proc.productionValue,
+          reason: `$${proc.productionValue} each — ${needed === 1 ? "closes" : "helps close"} the gap`,
+        });
+        remainingGap -= needed * proc.productionValue;
+      }
+    }
+
+    // If still gap, suggest waves
+    if (remainingGap > 0 && waves.length > 0) {
+      // Pick highest-value waves
+      const topWaves = waves.filter(w => w.productionValue >= 100).slice(0, 3);
+      for (const proc of topWaves) {
+        if (remainingGap <= 0) break;
+        const needed = Math.min(Math.ceil(remainingGap / proc.productionValue), 5);
+        productionSuggestions.push({
+          procedure: proc.name,
+          count: needed,
+          totalValue: needed * proc.productionValue,
+          reason: `$${proc.productionValue} each — fills remaining gap`,
+        });
+        remainingGap -= needed * proc.productionValue;
+      }
+    }
+
+    // Limit to top 4 most impactful suggestions
+    productionSuggestions.sort((a, b) => b.totalValue - a.totalValue);
+    productionSuggestions.splice(4);
+  }
+
   return NextResponse.json({
     date: today,
     production: {
@@ -140,5 +193,7 @@ export async function GET() {
     pendingConfirmations: pendingConfirmations.length,
     outboundProgress: { made: outboundToday, target: 20 },
     asapListCount: asapCount,
+    productionSuggestions,
+    productionGap,
   });
 }

@@ -29,15 +29,21 @@ export default function DashboardPage() {
   const { data: session } = useSession();
   const [stats, setStats] = useState<any>(null);
   const [forecast, setForecast] = useState<any>(null);
+  const [sameDayData, setSameDayData] = useState<any>(null);
+  const [aiStats, setAiStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([
       fetch("/api/dashboard").then(r => r.json()),
       fetch("/api/production-forecast").then(r => r.json()),
-    ]).then(([statsData, forecastData]) => {
+      fetch("/api/same-day-treatment").then(r => r.json()),
+      fetch("/api/ai-calls?period=30").then(r => r.json()).catch(() => null),
+    ]).then(([statsData, forecastData, sdData, aiData]) => {
       setStats(statsData);
       setForecast(forecastData);
+      setSameDayData(sdData);
+      setAiStats(aiData?.stats || null);
       setLoading(false);
     }).catch(() => setLoading(false));
   }, []);
@@ -215,6 +221,96 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 </div>
+              )}
+
+              {/* AI Phone Agent Performance */}
+              {aiStats && aiStats.totalCalls > 0 && (
+                <>
+                  <h2 className="text-lg font-semibold text-navy mb-3">
+                    AI Phone Agent (30 Days)
+                  </h2>
+                  <div className="grid grid-cols-5 gap-4 mb-8">
+                    <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
+                      <div className="text-sm text-gray-500 mb-1">AI Calls Handled</div>
+                      <div className="text-3xl font-bold text-navy">{aiStats.totalCalls}</div>
+                      <div className="text-xs text-gray-400">auto-answered</div>
+                    </div>
+                    <div className="bg-emerald-50 rounded-xl p-5 shadow-sm border-2 border-emerald-200">
+                      <div className="text-sm text-gray-500 mb-1">AI Bookings</div>
+                      <div className="text-3xl font-bold text-emerald-700">{aiStats.appointmentsBooked}</div>
+                      <div className="text-xs text-emerald-600 font-medium">{aiStats.conversionRate}% conversion</div>
+                    </div>
+                    <div className="bg-blue-50 rounded-xl p-5 shadow-sm border border-blue-200">
+                      <div className="text-sm text-gray-500 mb-1">New Patients</div>
+                      <div className="text-3xl font-bold text-blue-700">{aiStats.newPatients}</div>
+                      <div className="text-xs text-gray-400">captured by AI</div>
+                    </div>
+                    <div className="bg-amber-50 rounded-xl p-5 shadow-sm border border-amber-200">
+                      <div className="text-sm text-gray-500 mb-1">Transferred</div>
+                      <div className="text-3xl font-bold text-amber-700">{aiStats.transferred}</div>
+                      <div className="text-xs text-gray-400">to staff</div>
+                    </div>
+                    <div className="bg-teal-light rounded-xl p-5 shadow-sm border">
+                      <div className="text-sm text-gray-500 mb-1">AI Production</div>
+                      <div className="text-3xl font-bold text-teal">${aiStats.totalProduction.toLocaleString()}</div>
+                      <div className="text-xs text-gray-400">booked by AI</div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* Same-Day Treatment Capture */}
+              {sameDayData && (
+                <>
+                  <h2 className="text-lg font-semibold text-navy mb-3">
+                    Same-Day Treatment Capture (30 Days)
+                  </h2>
+                  <div className="grid grid-cols-4 gap-4 mb-4">
+                    <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
+                      <div className="text-sm text-gray-500 mb-1">Captures</div>
+                      <div className="text-3xl font-bold text-navy">{sameDayData.totalCaptures}</div>
+                      <div className="text-xs text-gray-400">additional treatments booked</div>
+                    </div>
+                    <div className="bg-emerald-50 rounded-xl p-5 shadow-sm border-2 border-emerald-200">
+                      <div className="text-sm text-gray-500 mb-1">Captured Production</div>
+                      <div className="text-3xl font-bold text-emerald-700">
+                        ${(sameDayData.totalCapturedProduction || 0).toLocaleString()}
+                      </div>
+                      <div className="text-xs text-gray-400">revenue from same-day adds</div>
+                    </div>
+                    <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
+                      <div className="text-sm text-gray-500 mb-1">Capture Rate</div>
+                      <div className={`text-3xl font-bold ${
+                        sameDayData.captureRate >= 20 ? "text-emerald-600" :
+                        sameDayData.captureRate >= 10 ? "text-amber-600" : "text-red-600"
+                      }`}>{sameDayData.captureRate}%</div>
+                      <div className="text-xs text-gray-400">of patient visits</div>
+                    </div>
+                    <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
+                      <div className="text-sm text-gray-500 mb-1">Patient Visits</div>
+                      <div className="text-3xl font-bold text-navy">{sameDayData.uniquePatientVisits}</div>
+                      <div className="text-xs text-gray-400">completed appointments</div>
+                    </div>
+                  </div>
+                  {sameDayData.staffCaptures?.length > 0 && (
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden mb-8">
+                      <div className="px-4 py-3 bg-gray-50 border-b">
+                        <h3 className="text-sm font-semibold text-navy">Same-Day Captures by Staff</h3>
+                      </div>
+                      <div className="divide-y">
+                        {sameDayData.staffCaptures.map((s: any) => (
+                          <div key={s.userId} className="px-4 py-3 flex items-center justify-between">
+                            <div>
+                              <span className="font-medium">{s.name}</span>
+                              <span className="text-sm text-gray-400 ml-2">{s.captures} captures</span>
+                            </div>
+                            <span className="font-bold text-emerald-700">${s.capturedProduction.toLocaleString()}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
               {/* Staff Performance */}

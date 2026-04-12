@@ -84,13 +84,61 @@ export async function GET(req: NextRequest) {
   const leaderboard = Object.values(userScores)
     .map(u => ({
       ...u,
+      isAI: false,
       conversionRate: u.outboundCalls > 0
         ? Math.round((u.outboundScheduled / u.outboundCalls) * 100)
         : 0,
-    }))
-    .sort((a, b) => b.totalPoints - a.totalPoints);
+    }));
 
-  // Add rank
+  // Add AI agents to leaderboard
+  const aiAgents = await prisma.aIAgent.findMany({
+    where: { practiceId: user.practiceId, active: true },
+  });
+
+  const startDateTime = new Date(startDate + "T00:00:00");
+
+  for (const agent of aiAgents) {
+    const aiCalls = await prisma.aICallRecord.findMany({
+      where: {
+        aiAgentId: agent.id,
+        createdAt: { gte: startDateTime },
+      },
+      select: {
+        appointmentBooked: true,
+        transferred: true,
+        productionValue: true,
+        isNewPatient: true,
+      },
+    });
+
+    if (aiCalls.length === 0) continue;
+
+    const booked = aiCalls.filter(c => c.appointmentBooked).length;
+    const totalCalls = aiCalls.length;
+
+    // AI scoring: same rules as human staff
+    // 5 pts per appointment booked, 2 pts per call handled, 10 pts per new patient booked
+    const aiPoints = (booked * 5) + (totalCalls * 2) + (aiCalls.filter(c => c.isNewPatient && c.appointmentBooked).length * 10);
+
+    leaderboard.push({
+      userId: `ai_${agent.id}`,
+      name: `${agent.name} 🤖`,
+      role: "ai_agent",
+      totalPoints: aiPoints,
+      appointmentsBooked: booked,
+      outboundCalls: totalCalls, // repurposed as "calls handled"
+      outboundScheduled: booked,
+      confirmationsMade: 0,
+      anchorsPlaced: 0,
+      wavesOptimal: 0,
+      nextApptBooked: 0,
+      isAI: true,
+      conversionRate: totalCalls > 0 ? Math.round((booked / totalCalls) * 100) : 0,
+    });
+  }
+
+  // Sort and rank
+  leaderboard.sort((a, b) => b.totalPoints - a.totalPoints);
   const ranked = leaderboard.map((entry, i) => ({ ...entry, rank: i + 1 }));
 
   return NextResponse.json({

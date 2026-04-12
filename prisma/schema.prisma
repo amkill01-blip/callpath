@@ -31,6 +31,9 @@ model Practice {
   outboundCalls      OutboundCall[]
   asapListEntries    ASAPListEntry[]
   staffScores        StaffScore[]
+  // Part 3 relations
+  aiAgents           AIAgent[]
+  aiCallRecords      AICallRecord[]
 }
 
 model User {
@@ -81,6 +84,8 @@ model Patient {
   appointments    Appointment[]   @relation("PatientAppointments")
   outboundCalls   OutboundCall[]  @relation("PatientOutboundCalls")
   asapEntries     ASAPListEntry[] @relation("PatientASAP")
+  // Part 3 relations
+  aiCalls         AICallRecord[]  @relation("PatientAICalls")
 }
 
 model CallRecord {
@@ -293,4 +298,81 @@ model StaffScore {
   user     User     @relation(fields: [userId], references: [id], name: "StaffScores")
 
   @@unique([userId, date])
+}
+
+// ===== PART 3: AI PHONE ANSWERING =====
+
+model AIAgent {
+  id          String  @id @default(cuid())
+  practiceId  String
+  name        String  // "Dr. Killgore's AI Assistant"
+  voiceId     String  @default("") // provider voice ID
+  provider    String  @default("vapi") // vapi | retell | twilio | bland
+  providerId  String  @default("") // external agent ID from provider
+  phoneNumber String  @default("") // assigned phone number
+  greeting    String  @default("Thank you for calling! How can I help you today?")
+  personality String  @default("friendly, professional, helpful dental receptionist")
+  language    String  @default("en")
+  active      Boolean @default(true)
+  // Escalation rules
+  escalateEmergency  Boolean @default(true)
+  escalateOnRequest  Boolean @default(true)
+  escalateComplaint  Boolean @default(true)
+  maxAttempts        Int     @default(3) // max clarification attempts before escalate
+  // Transfer targets
+  transferNumbers    String  @default("") // JSON array of {name, phone, role}
+  afterHoursEnabled  Boolean @default(true)
+  afterHoursMessage  String  @default("Our office is currently closed. I can help you schedule an appointment or take a message.")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  practice Practice     @relation(fields: [practiceId], references: [id])
+  calls    AICallRecord[]
+}
+
+model AICallRecord {
+  id            String   @id @default(cuid())
+  practiceId    String
+  aiAgentId     String
+  // Call metadata
+  callerPhone   String   @default("")
+  callerName    String   @default("")
+  callType      String   @default("") // new_patient | recall | inquiry | emergency | other
+  direction     String   @default("inbound") // inbound | outbound (future)
+  providerCallId String  @default("") // external call ID from provider
+  // Timing
+  startedAt     DateTime @default(now())
+  endedAt       DateTime?
+  duration      Int      @default(0) // seconds
+  // Outcome
+  status        String   @default("in_progress") // in_progress | completed | transferred | failed
+  outcome       String   @default("") // appointment_booked | message_taken | transferred | info_provided | voicemail | abandoned
+  sentiment     String   @default("") // positive | neutral | negative
+  // Booking results
+  appointmentBooked Boolean @default(false)
+  appointmentDate   String  @default("") // YYYY-MM-DD if booked
+  appointmentTime   String  @default("") // HH:mm if booked
+  procedureName     String  @default("")
+  productionValue   Int     @default(0)
+  // Transfer info
+  transferred       Boolean @default(false)
+  transferReason    String  @default("") // patient_request | emergency | escalation | complex_question
+  transferredTo     String  @default("") // staff name/number
+  // Patient matching
+  patientId         String?
+  isNewPatient      Boolean @default(false)
+  // AI performance
+  confidenceScore   Float   @default(0) // 0-1 how confident AI was
+  escalationCount   Int     @default(0) // how many times AI had to clarify
+  // Content
+  transcript        String  @default("") // full conversation transcript
+  summary           String  @default("") // AI-generated call summary
+  dataCollected     String  @default("{}") // JSON of captured data (name, phone, insurance, etc.)
+  actionItems       String  @default("[]") // JSON array of follow-up actions
+  notes             String  @default("")
+  createdAt         DateTime @default(now())
+
+  practice  Practice  @relation(fields: [practiceId], references: [id])
+  aiAgent   AIAgent   @relation(fields: [aiAgentId], references: [id])
+  patient   Patient?  @relation(fields: [patientId], references: [id], name: "PatientAICalls")
 }

@@ -12,6 +12,22 @@ interface OutboundCallData {
   conversionRate: number;
 }
 
+interface PriorityPatient {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  insuranceCarrier: string;
+  cancelCount: number;
+  lastVisitDate: string | null;
+  lastVisitProcedure: string | null;
+  pastProduction: number;
+  score: number;
+  reasons: string[];
+  suggestedCallType: string;
+}
+
 const CALL_TYPES = [
   { value: "confirmation", label: "Confirmation", icon: "check", color: "bg-amber-100 text-amber-700" },
   { value: "recall", label: "Recall Reminder", icon: "calendar", color: "bg-blue-100 text-blue-700" },
@@ -29,12 +45,26 @@ const RESULTS = [
   { value: "wrong_number", label: "Wrong Number" },
 ];
 
+const CALL_TYPE_COLORS: Record<string, string> = {
+  recall: "bg-blue-100 text-blue-700",
+  reactivation: "bg-purple-100 text-purple-700",
+  treatment_followup: "bg-teal-light text-teal",
+  confirmation: "bg-amber-100 text-amber-700",
+};
+
 export default function OutboundPage() {
   const { data: session } = useSession();
   const [data, setData] = useState<OutboundCallData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showLog, setShowLog] = useState(false);
   const [logSaving, setLogSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState<"calls" | "priority">("priority");
+  const [priorityFilter, setPriorityFilter] = useState<string>("");
+
+  // Priority patients
+  const [priorityPatients, setPriorityPatients] = useState<PriorityPatient[]>([]);
+  const [priorityTotal, setPriorityTotal] = useState(0);
+  const [priorityLoading, setPriorityLoading] = useState(true);
 
   // Log form
   const [logType, setLogType] = useState("confirmation");
@@ -50,7 +80,12 @@ export default function OutboundPage() {
 
   useEffect(() => {
     loadData();
+    loadPriorityPatients();
   }, []);
+
+  useEffect(() => {
+    loadPriorityPatients();
+  }, [priorityFilter]);
 
   useEffect(() => {
     let interval: any;
@@ -70,6 +105,20 @@ export default function OutboundPage() {
     setLoading(false);
   }
 
+  async function loadPriorityPatients() {
+    setPriorityLoading(true);
+    try {
+      const url = priorityFilter
+        ? `/api/patient-priority?type=${priorityFilter}&limit=30`
+        : "/api/patient-priority?limit=30";
+      const res = await fetch(url);
+      const d = await res.json();
+      setPriorityPatients(d.patients || []);
+      setPriorityTotal(d.total || 0);
+    } catch (e) { console.error(e); }
+    setPriorityLoading(false);
+  }
+
   async function searchPatient(q: string) {
     setLogPatientSearch(q);
     if (q.length < 2) { setLogPatientResults([]); return; }
@@ -82,6 +131,15 @@ export default function OutboundPage() {
     setLogPatientName(`${p.firstName} ${p.lastName}`);
     setLogPatientSearch(`${p.firstName} ${p.lastName}`);
     setLogPatientResults([]);
+  }
+
+  function startCallForPatient(patient: PriorityPatient) {
+    setLogType(patient.suggestedCallType);
+    setLogPatientId(patient.id);
+    setLogPatientName(`${patient.firstName} ${patient.lastName}`);
+    setLogPatientSearch(`${patient.firstName} ${patient.lastName}`);
+    setShowLog(true);
+    setTimerRunning(true);
   }
 
   async function saveCall() {
@@ -99,7 +157,6 @@ export default function OutboundPage() {
           notes: logNotes,
         }),
       });
-      // Reset form
       setShowLog(false);
       setLogResult("");
       setLogPatientId("");
@@ -109,6 +166,7 @@ export default function OutboundPage() {
       setCallTimer(0);
       setTimerRunning(false);
       loadData();
+      loadPriorityPatients();
     } catch (e) { console.error(e); }
     setLogSaving(false);
   }
@@ -180,63 +238,181 @@ export default function OutboundPage() {
                 })}
               </div>
 
-              {/* Call log table */}
-              <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-                <div className="px-5 py-3 border-b bg-gray-50">
-                  <h2 className="font-semibold text-navy">Today&apos;s Call Log</h2>
-                </div>
-                {data.calls.length > 0 ? (
-                  <table className="w-full">
-                    <thead>
-                      <tr className="text-left text-sm text-gray-500 border-b">
-                        <th className="px-5 py-2 font-medium">Time</th>
-                        <th className="px-5 py-2 font-medium">Type</th>
-                        <th className="px-5 py-2 font-medium">Patient</th>
-                        <th className="px-5 py-2 font-medium">Result</th>
-                        <th className="px-5 py-2 font-medium">Staff</th>
-                        <th className="px-5 py-2 font-medium text-right">Duration</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {data.calls.map((call: any) => (
-                        <tr key={call.id} className="hover:bg-gray-50">
-                          <td className="px-5 py-3 text-sm">
-                            {new Date(call.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                          </td>
-                          <td className="px-5 py-3 text-sm">
-                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                              CALL_TYPES.find(t => t.value === call.callType)?.color || "bg-gray-100"
-                            }`}>
-                              {CALL_TYPES.find(t => t.value === call.callType)?.label || call.callType}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3 text-sm font-medium">
-                            {call.patient ? `${call.patient.firstName} ${call.patient.lastName}` : "—"}
-                          </td>
-                          <td className="px-5 py-3 text-sm">
-                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                              call.result === "scheduled" ? "bg-emerald-100 text-emerald-700" :
-                              call.result === "confirmed" ? "bg-teal-light text-teal" :
-                              call.result === "no_answer" ? "bg-gray-100 text-gray-600" :
-                              "bg-gray-100 text-gray-600"
-                            }`}>
-                              {call.result.replace(/_/g, " ")}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3 text-sm text-gray-500">{call.user?.name}</td>
-                          <td className="px-5 py-3 text-sm text-right text-gray-500">
-                            {call.duration > 0 ? `${Math.floor(call.duration / 60)}:${(call.duration % 60).toString().padStart(2, "0")}` : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <div className="text-center py-12 text-gray-400">
-                    No outbound calls yet today. Start calling!
-                  </div>
-                )}
+              {/* Tab switcher */}
+              <div className="flex gap-1 mb-4 bg-gray-100 rounded-lg p-1 w-fit">
+                <button onClick={() => setActiveTab("priority")}
+                  className={`px-4 py-2 rounded-md text-sm font-medium transition ${activeTab === "priority" ? "bg-white shadow-sm text-navy" : "text-gray-500 hover:text-gray-700"}`}>
+                  Who to Call Next
+                </button>
+                <button onClick={() => setActiveTab("calls")}
+                  className={`px-4 py-2 rounded-md text-sm font-medium transition ${activeTab === "calls" ? "bg-white shadow-sm text-navy" : "text-gray-500 hover:text-gray-700"}`}>
+                  Today&apos;s Call Log
+                </button>
               </div>
+
+              {activeTab === "priority" ? (
+                /* Priority Patient List */
+                <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+                  <div className="px-5 py-3 border-b bg-gray-50 flex items-center justify-between">
+                    <div>
+                      <h2 className="font-semibold text-navy">Priority Call List</h2>
+                      <p className="text-xs text-gray-400">AI-ranked by treatment value, visit recency, and insurance urgency</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button onClick={() => setPriorityFilter("")}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${!priorityFilter ? "bg-navy text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
+                        All ({priorityTotal})
+                      </button>
+                      <button onClick={() => setPriorityFilter("recall")}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${priorityFilter === "recall" ? "bg-blue-600 text-white" : "bg-blue-50 text-blue-700 hover:bg-blue-100"}`}>
+                        Recall
+                      </button>
+                      <button onClick={() => setPriorityFilter("reactivation")}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${priorityFilter === "reactivation" ? "bg-purple-600 text-white" : "bg-purple-50 text-purple-700 hover:bg-purple-100"}`}>
+                        Reactivation
+                      </button>
+                      <button onClick={() => setPriorityFilter("treatment_followup")}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${priorityFilter === "treatment_followup" ? "bg-teal text-white" : "bg-teal-light text-teal hover:bg-teal/20"}`}>
+                        Treatment F/U
+                      </button>
+                    </div>
+                  </div>
+
+                  {priorityLoading ? (
+                    <div className="text-center py-12 text-gray-400">Loading priority list...</div>
+                  ) : priorityPatients.length > 0 ? (
+                    <div className="divide-y">
+                      {priorityPatients.map((patient, idx) => (
+                        <div key={patient.id} className="px-5 py-4 hover:bg-gray-50 flex items-center gap-4">
+                          {/* Rank */}
+                          <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
+                            idx < 3 ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500"
+                          }`}>
+                            {idx + 1}
+                          </div>
+
+                          {/* Patient Info */}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-navy">
+                                {patient.firstName} {patient.lastName}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${CALL_TYPE_COLORS[patient.suggestedCallType] || "bg-gray-100"}`}>
+                                {patient.suggestedCallType.replace(/_/g, " ")}
+                              </span>
+                              {patient.cancelCount >= 2 && (
+                                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-600">
+                                  {patient.cancelCount} cancels
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
+                              {patient.phone && <span>{patient.phone}</span>}
+                              {patient.lastVisitDate && (
+                                <span>Last visit: {new Date(patient.lastVisitDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+                              )}
+                              {patient.insuranceCarrier && <span>{patient.insuranceCarrier}</span>}
+                              {patient.pastProduction > 0 && (
+                                <span className="font-medium text-navy">${patient.pastProduction.toLocaleString()} history</span>
+                              )}
+                            </div>
+                            {/* Reasons */}
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {patient.reasons.map((r, i) => (
+                                <span key={i} className="text-xs text-gray-400 italic">{r}</span>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Score & Actions */}
+                          <div className="text-right flex items-center gap-3">
+                            <div>
+                              <div className="text-lg font-bold text-navy">{patient.score}</div>
+                              <div className="text-xs text-gray-400">priority</div>
+                            </div>
+                            <div className="flex gap-2">
+                              {patient.phone && (
+                                <a href={`tel:${patient.phone}`}
+                                  className="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-200">
+                                  Dial
+                                </a>
+                              )}
+                              <button onClick={() => startCallForPatient(patient)}
+                                className="px-3 py-2 bg-teal text-white rounded-lg text-sm font-medium hover:opacity-90">
+                                Log Call
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-center py-12 text-gray-400">
+                      {priorityFilter
+                        ? `No ${priorityFilter.replace(/_/g, " ")} patients to call right now.`
+                        : "All patients are currently scheduled. Great job!"}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* Call log table */
+                <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+                  <div className="px-5 py-3 border-b bg-gray-50">
+                    <h2 className="font-semibold text-navy">Today&apos;s Call Log</h2>
+                  </div>
+                  {data.calls.length > 0 ? (
+                    <table className="w-full">
+                      <thead>
+                        <tr className="text-left text-sm text-gray-500 border-b">
+                          <th className="px-5 py-2 font-medium">Time</th>
+                          <th className="px-5 py-2 font-medium">Type</th>
+                          <th className="px-5 py-2 font-medium">Patient</th>
+                          <th className="px-5 py-2 font-medium">Result</th>
+                          <th className="px-5 py-2 font-medium">Staff</th>
+                          <th className="px-5 py-2 font-medium text-right">Duration</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {data.calls.map((call: any) => (
+                          <tr key={call.id} className="hover:bg-gray-50">
+                            <td className="px-5 py-3 text-sm">
+                              {new Date(call.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            </td>
+                            <td className="px-5 py-3 text-sm">
+                              <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                                CALL_TYPES.find(t => t.value === call.callType)?.color || "bg-gray-100"
+                              }`}>
+                                {CALL_TYPES.find(t => t.value === call.callType)?.label || call.callType}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3 text-sm font-medium">
+                              {call.patient ? `${call.patient.firstName} ${call.patient.lastName}` : "—"}
+                            </td>
+                            <td className="px-5 py-3 text-sm">
+                              <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                                call.result === "scheduled" ? "bg-emerald-100 text-emerald-700" :
+                                call.result === "confirmed" ? "bg-teal-light text-teal" :
+                                call.result === "no_answer" ? "bg-gray-100 text-gray-600" :
+                                "bg-gray-100 text-gray-600"
+                              }`}>
+                                {call.result.replace(/_/g, " ")}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3 text-sm text-gray-500">{call.user?.name}</td>
+                            <td className="px-5 py-3 text-sm text-right text-gray-500">
+                              {call.duration > 0 ? `${Math.floor(call.duration / 60)}:${(call.duration % 60).toString().padStart(2, "0")}` : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="text-center py-12 text-gray-400">
+                      No outbound calls yet today. Start calling!
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           ) : null}
         </div>
